@@ -38,6 +38,7 @@ db.exec(`
     verdict      TEXT,
     target_price REAL,
     notes        TEXT DEFAULT '',
+    details      TEXT DEFAULT '{}',
     updated_at   TEXT NOT NULL
   );
 
@@ -54,6 +55,15 @@ db.exec(`
     created_at TEXT DEFAULT (datetime('now'))
   );
 `)
+
+function ensureColumn(table, column, ddl) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all()
+  if (!columns.some(col => col.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`)
+  }
+}
+
+ensureColumn('decisions', 'details', `details TEXT DEFAULT '{}'`)
 
 // Migrate existing JSON decisions into SQLite (one-time)
 import fs from 'fs'
@@ -408,17 +418,133 @@ ${headlines.slice(0, 15).map((h, i) => `${i + 1}. ${h}`).join('\n')}
 // ─── Decisions ────────────────────────────────────────────────────────────────
 app.get('/api/decision/:symbol', (req, res) => {
   const row = db.prepare('SELECT verdict, target_price, notes, updated_at FROM decisions WHERE symbol = ?').get(req.params.symbol.toUpperCase())
-  if (!row) return res.json({ verdict: null, targetPrice: null, notes: '', updatedAt: '' })
-  res.json({ verdict: row.verdict, targetPrice: row.target_price, notes: row.notes, updatedAt: row.updated_at })
+  if (!row) {
+    return res.json({
+      verdict: null,
+      targetPrice: null,
+      notes: '',
+      thesis: '',
+      whyNow: '',
+      keyTriggers: '',
+      disconfirmingEvidence: '',
+      targetAllocationPct: null,
+      addPrice: null,
+      trimPrice: null,
+      thesisBreakPrice: null,
+      reviewDate: '',
+      checklist: {
+        understandBusiness: false,
+        balanceSheetAcceptable: false,
+        valuationReasonable: false,
+        downsideUnderstood: false,
+        positionSizeAppropriate: false,
+      },
+      updatedAt: '',
+    })
+  }
+
+  let details = {}
+  try {
+    const detailsRow = db.prepare('SELECT details FROM decisions WHERE symbol = ?').get(req.params.symbol.toUpperCase())
+    details = detailsRow?.details ? JSON.parse(detailsRow.details) : {}
+  } catch {
+    details = {}
+  }
+
+  res.json({
+    verdict: row.verdict,
+    targetPrice: row.target_price,
+    notes: row.notes,
+    thesis: details.thesis ?? '',
+    whyNow: details.whyNow ?? '',
+    keyTriggers: details.keyTriggers ?? '',
+    disconfirmingEvidence: details.disconfirmingEvidence ?? '',
+    targetAllocationPct: details.targetAllocationPct ?? null,
+    addPrice: details.addPrice ?? null,
+    trimPrice: details.trimPrice ?? null,
+    thesisBreakPrice: details.thesisBreakPrice ?? null,
+    reviewDate: details.reviewDate ?? '',
+    checklist: {
+      understandBusiness: Boolean(details.checklist?.understandBusiness),
+      balanceSheetAcceptable: Boolean(details.checklist?.balanceSheetAcceptable),
+      valuationReasonable: Boolean(details.checklist?.valuationReasonable),
+      downsideUnderstood: Boolean(details.checklist?.downsideUnderstood),
+      positionSizeAppropriate: Boolean(details.checklist?.positionSizeAppropriate),
+    },
+    updatedAt: row.updated_at,
+  })
 })
 
 app.post('/api/decision/:symbol', (req, res) => {
   const sym = req.params.symbol.toUpperCase()
-  const { verdict, targetPrice, notes } = req.body
+  const {
+    verdict,
+    targetPrice,
+    notes,
+    thesis,
+    whyNow,
+    keyTriggers,
+    disconfirmingEvidence,
+    targetAllocationPct,
+    addPrice,
+    trimPrice,
+    thesisBreakPrice,
+    reviewDate,
+    checklist,
+  } = req.body
   const updatedAt = new Date().toISOString()
-  db.prepare(`INSERT OR REPLACE INTO decisions (symbol, verdict, target_price, notes, updated_at) VALUES (?, ?, ?, ?, ?)`)
-    .run(sym, verdict ?? null, targetPrice ?? null, notes ?? '', updatedAt)
-  res.json({ verdict, targetPrice, notes, updatedAt })
+  const details = JSON.stringify({
+    thesis: thesis ?? '',
+    whyNow: whyNow ?? '',
+    keyTriggers: keyTriggers ?? '',
+    disconfirmingEvidence: disconfirmingEvidence ?? '',
+    targetAllocationPct: targetAllocationPct ?? null,
+    addPrice: addPrice ?? null,
+    trimPrice: trimPrice ?? null,
+    thesisBreakPrice: thesisBreakPrice ?? null,
+    reviewDate: reviewDate ?? '',
+    checklist: {
+      understandBusiness: Boolean(checklist?.understandBusiness),
+      balanceSheetAcceptable: Boolean(checklist?.balanceSheetAcceptable),
+      valuationReasonable: Boolean(checklist?.valuationReasonable),
+      downsideUnderstood: Boolean(checklist?.downsideUnderstood),
+      positionSizeAppropriate: Boolean(checklist?.positionSizeAppropriate),
+    },
+  })
+
+  db.prepare(`
+    INSERT INTO decisions (symbol, verdict, target_price, notes, details, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(symbol) DO UPDATE SET
+      verdict = excluded.verdict,
+      target_price = excluded.target_price,
+      notes = excluded.notes,
+      details = excluded.details,
+      updated_at = excluded.updated_at
+  `).run(sym, verdict ?? null, targetPrice ?? null, notes ?? '', details, updatedAt)
+
+  res.json({
+    verdict: verdict ?? null,
+    targetPrice: targetPrice ?? null,
+    notes: notes ?? '',
+    thesis: thesis ?? '',
+    whyNow: whyNow ?? '',
+    keyTriggers: keyTriggers ?? '',
+    disconfirmingEvidence: disconfirmingEvidence ?? '',
+    targetAllocationPct: targetAllocationPct ?? null,
+    addPrice: addPrice ?? null,
+    trimPrice: trimPrice ?? null,
+    thesisBreakPrice: thesisBreakPrice ?? null,
+    reviewDate: reviewDate ?? '',
+    checklist: {
+      understandBusiness: Boolean(checklist?.understandBusiness),
+      balanceSheetAcceptable: Boolean(checklist?.balanceSheetAcceptable),
+      valuationReasonable: Boolean(checklist?.valuationReasonable),
+      downsideUnderstood: Boolean(checklist?.downsideUnderstood),
+      positionSizeAppropriate: Boolean(checklist?.positionSizeAppropriate),
+    },
+    updatedAt,
+  })
 })
 
 // ─── Chat Assistant ───────────────────────────────────────────────────────────

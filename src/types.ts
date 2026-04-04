@@ -218,9 +218,27 @@ export interface ChatMessage {
   streaming?: boolean
 }
 
+export interface DecisionChecklist {
+  understandBusiness: boolean
+  balanceSheetAcceptable: boolean
+  valuationReasonable: boolean
+  downsideUnderstood: boolean
+  positionSizeAppropriate: boolean
+}
+
 export interface Decision {
   verdict: 'BUY' | 'HOLD' | 'WATCH' | 'SELL' | null
   targetPrice: number | null
   notes: string
+  thesis: string
+  whyNow: string
+  keyTriggers: string
+  disconfirmingEvidence: string
+  targetAllocationPct: number | null
+  addPrice: number | null
+  trimPrice: number | null
+  thesisBreakPrice: number | null
+  reviewDate: string
+  checklist: DecisionChecklist
   updatedAt: string
 }
